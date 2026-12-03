@@ -1,4 +1,4 @@
-import { PARTS, LED_COLORS, ledColorName } from '../circuit/parts';
+import { PARTS, LED_COLORS, ledColorName, pinLabel } from '../circuit/parts';
 import { formatCurrent } from '../sim/spice';
 import { SevenSegmentGlyph, segStates } from './SevenSegment';
 
@@ -7,7 +7,9 @@ const CELL_W = 220, CELL_H = 170, MAX_COLS = 4;
 // Net-label schematic: each part is drawn as its symbol, and every pin is
 // tagged with the name of the net it's on. Same name (and colour) = connected.
 // `focusId`: a part double-clicked on the breadboard; the others fade (not for a wire, which has no symbol).
-export default function Schematic({ components, netlist, sim, selectedId, onSelect, focusId }) {
+// `highlightIds`: parts on a clicked pin's net (`activeNet`); everything else fades.
+export default function Schematic({ components, netlist, sim, selectedId, onSelect, focusId,
+  highlightIds, activeNet, activePin, onPinClick }) {
   const parts = components.filter(c => c.type !== 'wire');
   if (!parts.length)
     return <p className="empty">Place parts on the breadboard (or scan one) and the schematic appears here.</p>;
@@ -28,13 +30,16 @@ export default function Schematic({ components, netlist, sim, selectedId, onSele
           segs={c.type === 'seg7' ? segStates(sim.leds, c.id) : null}
           x={(i % cols) * CELL_W} y={Math.floor(i / cols) * CELL_H}
           selected={c.id === selectedId} onSelect={() => onSelect(c.id)}
-          faded={!!focusId && parts.some(p => p.id === focusId) && c.id !== focusId} />
+          activeNet={activeNet} activePin={activePin?.id === c.id ? activePin.pin : null}
+          onPinClick={pin => onPinClick(c.id, pin)}
+          faded={highlightIds ? !highlightIds.has(c.id)
+            : !!focusId && parts.some(p => p.id === focusId) && c.id !== focusId} />
       ))}
     </svg>
   );
 }
 
-function SymbolCell({ c, netlist, led, segs, x, y, selected, onSelect, faded }) {
+function SymbolCell({ c, netlist, led, segs, x, y, selected, onSelect, faded, activeNet, activePin, onPinClick }) {
   let sym = symbolFor(c);
   // A 7-segment display is a pin box with the digit itself in the middle, so the labels go above.
   if (segs) sym = { ...sym, label: [110, 18] };
@@ -66,7 +71,12 @@ function SymbolCell({ c, netlist, led, segs, x, y, selected, onSelect, faded }) 
           : px >= 170 ? [px + 6, py + 4, 'start']
           : [px + 8, py + 4, 'start'];   // top/bottom pins: label beside the dot
         return (
-          <g key={i} className={net?.floating ? 'netlabel floating' : 'netlabel'}>
+          <g key={i}
+            className={['netlabel', net?.floating && 'floating', net && net === activeNet && 'on-net', activePin === i && 'active'].filter(Boolean).join(' ')}
+            onClick={e => { e.stopPropagation(); onPinClick(i); }}>
+            <title>{`${pinLabel(c, i)} — click to show what it connects to`}</title>
+            <circle className="pin-hit" cx={px} cy={py} r={10} />
+            <circle className="pin-ring" cx={px} cy={py} r={7} stroke={net?.color} />
             <circle cx={px} cy={py} r={3.5} fill={net?.color} />
             <text x={tx} y={ty} textAnchor={ta} fill={net?.color}>{net?.name}</text>
           </g>

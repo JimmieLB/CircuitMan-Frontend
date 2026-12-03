@@ -16,7 +16,7 @@ const DRAG_SLOP = 4;     // px a press can move and still count as a click
 export default function BreadboardEditor({
   boards, onBoardsChange, onDeleteBoard, selectedBoard, onSelectBoard,
   components, onChange, onUpdatePart, netlist, sim, selectedId, onSelect, tool, showPhotos,
-  focusId, onFocus,
+  focusId, onFocus, highlightIds,
 }) {
   const svgRef = useRef(null);
   const [view, setView] = useState({ x: 40, y: 40, k: 0.6 });   // screen = world × k + (x, y)
@@ -217,7 +217,8 @@ export default function BreadboardEditor({
             {/* The shown part is drawn last, so faded parts never sit on top of it. */}
             {(focused ? [...components.filter(c => c !== focused), focused] : components)
               .map(c => c.pins.every(p => boardMap.has(splitHole(p)[0])) && (
-                <g key={c.id} data-part={c.id} className={focused && c !== focused ? 'part-faded' : undefined}>
+                <g key={c.id} data-part={c.id}
+                  className={(highlightIds ? !highlightIds.has(c.id) : focused && c !== focused) ? 'part-faded' : undefined}>
                   <PartOnBoard c={c} pts={c.pins.map(p => holePoint(p, boardMap))} netlist={netlist}
                     led={sim.leds.get(c.id)} segs={c.type === 'seg7' ? segStates(sim.leds, c.id) : null}
                     selected={c.id === selectedId}

@@ -141,6 +141,12 @@ header h1 { font-size: 22px; }
 .sym .val { fill: var(--muted); font: 12px var(--sans); }
 .netlabel text { font: 600 12px var(--mono); }
 .netlabel.floating { opacity: 0.45; }
+.netlabel { cursor: pointer; }
+.netlabel .pin-hit { fill: transparent; }
+.netlabel .pin-ring { fill: none; stroke-width: 2; opacity: 0; transition: opacity 0.15s; }
+.netlabel:hover .pin-ring { opacity: 0.5; }
+.netlabel.on-net .pin-ring { opacity: 0.6; }
+.netlabel.active .pin-ring { opacity: 1; stroke-width: 2.5; }
 .empty { color: var(--muted); }
 
 /* inspector */

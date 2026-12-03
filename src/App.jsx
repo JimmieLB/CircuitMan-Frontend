@@ -49,6 +49,7 @@ export default function App() {
   const [{ components, boards }, setDoc] = useState(loadDoc);
   const [selectedId, setSelectedId] = useState(null);
   const [focusRequest, setFocusId] = useState(null);   // double-clicked part: shown, the rest faded
+  const [pinFocus, setPinFocus] = useState(null);      // clicked schematic pin { id, pin }: its net shown, the rest faded
   const [selectedBoard, setSelectedBoard] = useState(null);
   const [tool, setTool] = useState(null);
   const [showPhoto, setShowPhoto] = useState(true);
@@ -63,6 +64,17 @@ export default function App() {
   const selected = components.find(c => c.id === selectedId);
   // Forget the focus once that part is deleted.
   const focusId = components.some(c => c.id === focusRequest) ? focusRequest : null;
+  // A clicked schematic pin: the parts (and wires) on its net stay, the rest fade.
+  const pinNet = pinFocus && netlist.pinNet.get(`${pinFocus.id}:${pinFocus.pin}`);
+  const highlightIds = pinNet ? new Set([pinFocus.id,
+    ...pinNet.pins.map(p => p.comp.id),
+    ...components.filter(c => c.type === 'wire' && c.pins.some((_, i) => netlist.pinNet.get(`${c.id}:${i}`) === pinNet)).map(c => c.id),
+  ]) : null;
+  const togglePin = (id, pin) => {
+    setFocusId(null);
+    setPinFocus(f => (f?.id === id && f.pin === pin ? null : { id, pin }));
+  };
+  const focusPart = id => { setPinFocus(null); setFocusId(id); };
 
   const setComponents = cs => setDoc(d => ({ ...d, components: cs }));
   // Takes a list or an updater (board drags fire faster than renders).
@@ -88,7 +100,7 @@ export default function App() {
   useEffect(() => {
     function onKey(e) {
       if (e.target.closest('input, textarea')) return;
-      if (e.key === 'Escape') { setTool(null); setSelectedId(null); setFocusId(null); }
+      if (e.key === 'Escape') { setTool(null); setSelectedId(null); setFocusId(null); setPinFocus(null); }
       if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId) removeComponent(selectedId);
     }
     window.addEventListener('keydown', onKey);
@@ -189,12 +201,13 @@ export default function App() {
                 selectedBoard={selectedBoard} onSelectBoard={setSelectedBoard}
                 components={components} onChange={setComponents} onUpdatePart={updateComponent}
                 netlist={netlist} sim={sim} selectedId={selectedId} onSelect={setSelectedId} tool={tool}
-                showPhotos={showPhoto} focusId={focusId} onFocus={setFocusId} />
+                showPhotos={showPhoto} focusId={focusId} onFocus={focusPart} highlightIds={highlightIds} />
             </section>
             <section>
               <h2>Schematic</h2>
               <Schematic components={components} netlist={netlist} sim={sim}
-                selectedId={selectedId} onSelect={setSelectedId} focusId={focusId} />
+                selectedId={selectedId} onSelect={setSelectedId} focusId={focusId}
+                highlightIds={highlightIds} activeNet={pinNet} activePin={pinFocus} onPinClick={togglePin} />
             </section>
           </main>
 
