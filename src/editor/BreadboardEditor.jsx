@@ -16,6 +16,7 @@ const DRAG_SLOP = 4;     // px a press can move and still count as a click
 export default function BreadboardEditor({
   boards, onBoardsChange, onDeleteBoard, selectedBoard, onSelectBoard,
   components, onChange, onUpdatePart, netlist, sim, selectedId, onSelect, tool, showPhotos,
+  focusId, onFocus,
 }) {
   const svgRef = useRef(null);
   const [view, setView] = useState({ x: 40, y: 40, k: 0.6 });   // screen = world × k + (x, y)
@@ -126,6 +127,30 @@ export default function BreadboardEditor({
     setPending([]);
   }
 
+  // ----- double-click: show one part, fade the rest -----
+  // The part under the pointer, by its drawn shape. Where parts overlap, each
+  // double-click moves to the next one underneath. On bare board, the nearest
+  // part within two holes. Nowhere near a part: show everything again.
+  function focusAt(e) {
+    if (tool) return;
+    const under = [...new Set(document.elementsFromPoint(e.clientX, e.clientY)
+      .map(el => el.closest?.('[data-part]')?.dataset.part).filter(Boolean))];
+    const id = under.length ? under[(under.indexOf(focusId) + 1) % under.length] : nearestPart(toWorld(e.clientX, e.clientY));
+    onFocus(id ?? null);
+    if (id) onSelect(id);
+  }
+
+  function nearestPart(p) {
+    let best = null, bestD = 2 * PITCH;
+    for (const c of components) {
+      if (!c.pins.every(h => boardMap.has(splitHole(h)[0]))) continue;
+      const pts = c.pins.map(h => holePoint(h, boardMap));
+      const d = c.type === 'wire' ? segmentDistance(p, pts[0], pts[1]) : Math.min(...pts.map(q => Math.hypot(q.x - p.x, q.y - p.y)));
+      if (d < bestD) { bestD = d; best = c.id; }
+    }
+    return best;
+  }
+
   // ----- board title bar: drag to move -----
   const startBoardDrag = b => e => {
     if (e.button !== 0) return;
@@ -135,8 +160,10 @@ export default function BreadboardEditor({
     gesture.current = { kind: 'board', id: b.id, sx: e.clientX, sy: e.clientY, bx: b.x, by: b.y, moved: false };
   };
 
+  const focused = focusId && components.find(c => c.id === focusId);
   let hint;
-  if (!part) hint = 'Drag the canvas to pan, scroll to zoom, drag a board by its title bar. Pick a part to place it.';
+  if (focused && !part) hint = `Showing ${focused.ref || PARTS[focused.type].label} only. Double-click another part to switch, or empty space (or Esc) to show everything.`;
+  else if (!part) hint = 'Drag the canvas to pan, scroll to zoom, drag a board by its title bar. Double-click a part to show just that part. Pick a part to place it.';
   else if (part.dip) hint = `Click pin 1 of the ${part.label}: row f puts the notch on the left, row e flips it.`;
   else hint = `Click the hole for ${part.label} pin "${part.pins[pending.length]}" (${pending.length + 1}/${part.pins.length}). Pins can go on different boards. Esc cancels.`;
 
@@ -145,6 +172,7 @@ export default function BreadboardEditor({
       <div className="canvas-wrap">
         <svg ref={svgRef} className={`canvas${tool ? ' placing' : ''}`}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+          onDoubleClick={focusAt}
           onPointerCancel={() => { gesture.current = null; }} onPointerLeave={() => setHover(null)}>
           <defs>
             <filter id="seg-glow" x="-50%" y="-50%" width="200%" height="200%">
@@ -186,14 +214,18 @@ export default function BreadboardEditor({
               </g>
             ))}
 
-            {components.map(c => c.pins.every(p => boardMap.has(splitHole(p)[0])) && (
-              <PartOnBoard key={c.id} c={c} pts={c.pins.map(p => holePoint(p, boardMap))} netlist={netlist}
-                led={sim.leds.get(c.id)} segs={c.type === 'seg7' ? segStates(sim.leds, c.id) : null}
-                selected={c.id === selectedId}
-                interactive={!tool} onSelect={() => onSelect(c.id)}
-                onUpdate={patch => onUpdatePart(c.id, patch)}
-                toWorldX={clientX => toWorld(clientX, 0).x} />
-            ))}
+            {/* The shown part is drawn last, so faded parts never sit on top of it. */}
+            {(focused ? [...components.filter(c => c !== focused), focused] : components)
+              .map(c => c.pins.every(p => boardMap.has(splitHole(p)[0])) && (
+                <g key={c.id} data-part={c.id} className={focused && c !== focused ? 'part-faded' : undefined}>
+                  <PartOnBoard c={c} pts={c.pins.map(p => holePoint(p, boardMap))} netlist={netlist}
+                    led={sim.leds.get(c.id)} segs={c.type === 'seg7' ? segStates(sim.leds, c.id) : null}
+                    selected={c.id === selectedId}
+                    interactive={!tool} onSelect={() => onSelect(c.id)}
+                    onUpdate={patch => onUpdatePart(c.id, patch)}
+                    toWorldX={clientX => toWorld(clientX, 0).x} />
+                </g>
+              ))}
 
             {pending.map(id => {
               const p = holePoint(id, boardMap);
@@ -216,6 +248,13 @@ export default function BreadboardEditor({
       </div>
     </div>
   );
+}
+
+// Distance from point p to the segment a–b.
+function segmentDistance(p, a, b) {
+  const dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
 // The holes of one board. Memoised: there are ~830 per board, and only the hovered board's strip changes.

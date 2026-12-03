@@ -6,7 +6,8 @@ const CELL_W = 220, CELL_H = 170, MAX_COLS = 4;
 
 // Net-label schematic: each part is drawn as its symbol, and every pin is
 // tagged with the name of the net it's on. Same name (and colour) = connected.
-export default function Schematic({ components, netlist, sim, selectedId, onSelect }) {
+// `focusId`: a part double-clicked on the breadboard; the others fade (not for a wire, which has no symbol).
+export default function Schematic({ components, netlist, sim, selectedId, onSelect, focusId }) {
   const parts = components.filter(c => c.type !== 'wire');
   if (!parts.length)
     return <p className="empty">Place parts on the breadboard (or scan one) and the schematic appears here.</p>;
@@ -26,19 +27,20 @@ export default function Schematic({ components, netlist, sim, selectedId, onSele
         <SymbolCell key={c.id} c={c} netlist={netlist} led={sim.leds.get(c.id)}
           segs={c.type === 'seg7' ? segStates(sim.leds, c.id) : null}
           x={(i % cols) * CELL_W} y={Math.floor(i / cols) * CELL_H}
-          selected={c.id === selectedId} onSelect={() => onSelect(c.id)} />
+          selected={c.id === selectedId} onSelect={() => onSelect(c.id)}
+          faded={!!focusId && parts.some(p => p.id === focusId) && c.id !== focusId} />
       ))}
     </svg>
   );
 }
 
-function SymbolCell({ c, netlist, led, segs, x, y, selected, onSelect }) {
+function SymbolCell({ c, netlist, led, segs, x, y, selected, onSelect, faded }) {
   let sym = symbolFor(c);
   // A 7-segment display is a pin box with the digit itself in the middle, so the labels go above.
   if (segs) sym = { ...sym, label: [110, 18] };
   const [lx, ly, anchor = 'middle'] = sym.label;
   const glow = c.type === 'led' && LED_COLORS[ledColorName(c.value)];
-  const cls = ['sym', selected && 'selected', led?.on && 'lit'].filter(Boolean).join(' ');
+  const cls = ['sym', selected && 'selected', led?.on && 'lit', faded && 'part-faded'].filter(Boolean).join(' ');
 
   return (
     <g transform={`translate(${x},${y})`} className={cls} style={{ '--led': glow }}
