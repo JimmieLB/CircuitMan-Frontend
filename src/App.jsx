@@ -75,6 +75,8 @@ export default function App() {
     setPinFocus(f => (f?.id === id && f.pin === pin ? null : { id, pin }));
   };
   const focusPart = id => { setPinFocus(null); setFocusId(id); };
+  // Double-clicking a wire, pin or hole on the breadboard shows its net (no toggling: it stays until cleared).
+  const focusPin = (id, pin) => { setFocusId(null); setPinFocus({ id, pin }); };
 
   const setComponents = cs => setDoc(d => ({ ...d, components: cs }));
   // Takes a list or an updater (board drags fire faster than renders).
@@ -201,7 +203,8 @@ export default function App() {
                 selectedBoard={selectedBoard} onSelectBoard={setSelectedBoard}
                 components={components} onChange={setComponents} onUpdatePart={updateComponent}
                 netlist={netlist} sim={sim} selectedId={selectedId} onSelect={setSelectedId} tool={tool}
-                showPhotos={showPhoto} focusId={focusId} onFocus={focusPart} highlightIds={highlightIds} />
+                showPhotos={showPhoto} focusId={focusId} onFocus={focusPart} highlightIds={highlightIds}
+                pinFocus={pinFocus} onFocusPin={focusPin} activeNet={pinNet} />
             </section>
             <section>
               <h2>Schematic</h2>

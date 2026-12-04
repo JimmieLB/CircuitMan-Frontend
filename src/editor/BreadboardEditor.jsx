@@ -16,7 +16,7 @@ const DRAG_SLOP = 4;     // px a press can move and still count as a click
 export default function BreadboardEditor({
   boards, onBoardsChange, onDeleteBoard, selectedBoard, onSelectBoard,
   components, onChange, onUpdatePart, netlist, sim, selectedId, onSelect, tool, showPhotos,
-  focusId, onFocus, highlightIds,
+  focusId, onFocus, highlightIds, pinFocus, onFocusPin, activeNet,
 }) {
   const svgRef = useRef(null);
   const [view, setView] = useState({ x: 40, y: 40, k: 0.6 });   // screen = world × k + (x, y)
@@ -127,17 +127,44 @@ export default function BreadboardEditor({
     setPending([]);
   }
 
-  // ----- double-click: show one part, fade the rest -----
-  // The part under the pointer, by its drawn shape. Where parts overlap, each
-  // double-click moves to the next one underneath. On bare board, the nearest
-  // part within two holes. Nowhere near a part: show everything again.
+  // ----- double-click: show one part, or everything connected to a point -----
+  //   a part's pin dot   → that pin's net (like clicking a pin on the schematic)
+  //   a jumper wire      → the wire's net
+  //   a part's body      → just that part; where parts overlap, each double-click
+  //                        moves to the next one underneath
+  //   a bare hole        → the net of that hole's strip, if anything is plugged into it
+  //   otherwise          → the nearest part within two holes, or show everything again
+  function show(id) {
+    const c = components.find(x => x.id === id);
+    if (c.type === 'wire') onFocusPin(id, 0);   // both ends of a wire are on one net
+    else onFocus(id);
+    onSelect(id);
+  }
+
   function focusAt(e) {
     if (tool) return;
-    const under = [...new Set(document.elementsFromPoint(e.clientX, e.clientY)
-      .map(el => el.closest?.('[data-part]')?.dataset.part).filter(Boolean))];
-    const id = under.length ? under[(under.indexOf(focusId) + 1) % under.length] : nearestPart(toWorld(e.clientX, e.clientY));
-    onFocus(id ?? null);
-    if (id) onSelect(id);
+    const els = document.elementsFromPoint(e.clientX, e.clientY);
+    const top = els.find(el => el.closest?.('[data-part]'));
+    if (top?.dataset.pin !== undefined) {
+      const id = top.closest('[data-part]').dataset.part;
+      onFocusPin(id, Number(top.dataset.pin));
+      onSelect(id);
+      return;
+    }
+    const under = [...new Set(els.map(el => el.closest?.('[data-part]')?.dataset.part).filter(Boolean))];
+    if (under.length) return show(under[(under.indexOf(focusId ?? pinFocus?.id) + 1) % under.length]);
+
+    const world = toWorld(e.clientX, e.clientY);
+    const hole = holeAt(world, boardMap);
+    if (hole) {
+      const strip = holeStrip(hole);
+      for (const c of components)
+        for (const [i, h] of c.pins.entries())
+          if (boardMap.has(splitHole(h)[0]) && holeStrip(h) === strip) return onFocusPin(c.id, i);
+    }
+    const near = nearestPart(world);
+    if (near) show(near);
+    else onFocus(null);
   }
 
   function nearestPart(p) {
@@ -161,9 +188,23 @@ export default function BreadboardEditor({
   };
 
   const focused = focusId && components.find(c => c.id === focusId);
+  // The strips on the shown net light up on every board, so you can see where it runs.
+  const netStrips = new Map();   // board id → strips on the net, as "a|b|c"
+  if (activeNet) {
+    const all = new Set();
+    for (const c of components)
+      c.pins.forEach((h, i) => {
+        if (boardMap.has(splitHole(h)[0]) && netlist.pinNet.get(`${c.id}:${i}`) === activeNet) all.add(holeStrip(h));
+      });
+    for (const s of all) {
+      const [b, local] = [s.slice(0, s.indexOf(':')), s.slice(s.indexOf(':') + 1)];
+      netStrips.set(b, netStrips.has(b) ? `${netStrips.get(b)}|${local}` : local);
+    }
+  }
   let hint;
-  if (focused && !part) hint = `Showing ${focused.ref || PARTS[focused.type].label} only. Double-click another part to switch, or empty space (or Esc) to show everything.`;
-  else if (!part) hint = 'Drag the canvas to pan, scroll to zoom, drag a board by its title bar. Double-click a part to show just that part. Pick a part to place it.';
+  if (activeNet && !part) hint = `Showing everything connected to ${activeNet.name}. Double-click something else to switch, or empty space (or Esc) to show everything.`;
+  else if (focused && !part) hint = `Showing ${focused.ref || PARTS[focused.type].label} only. Double-click another part to switch, or empty space (or Esc) to show everything.`;
+  else if (!part) hint = 'Drag the canvas to pan, scroll to zoom, drag a board by its title bar. Double-click a part to show just that part, or a wire, pin or hole to show what it connects to. Pick a part to place it.';
   else if (part.dip) hint = `Click pin 1 of the ${part.label}: row f puts the notch on the left, row e flips it.`;
   else hint = `Click the hole for ${part.label} pin "${part.pins[pending.length]}" (${pending.length + 1}/${part.pins.length}). Pins can go on different boards. Esc cancels.`;
 
@@ -210,12 +251,14 @@ export default function BreadboardEditor({
                   ? <image href={b.photo} width={BOARD_W} height={BOARD_H} />
                   : <BoardBackground />}
                 {b.id === selectedBoard && <rect width={BOARD_W} height={BOARD_H} rx={14} className="board-outline" />}
-                <BoardHoles litStrip={hoverStrip?.startsWith(`${b.id}:`) ? hoverStrip.slice(b.id.length + 1) : null} />
+                <BoardHoles litStrip={hoverStrip?.startsWith(`${b.id}:`) ? hoverStrip.slice(b.id.length + 1) : null}
+                  netStrips={netStrips.get(b.id) ?? ''} netColor={activeNet?.color} netShown={!!activeNet} />
               </g>
             ))}
 
-            {/* The shown part is drawn last, so faded parts never sit on top of it. */}
-            {(focused ? [...components.filter(c => c !== focused), focused] : components)
+            {/* What's shown is drawn last, so faded parts never sit on top of it. */}
+            {(highlightIds ? [...components.filter(c => !highlightIds.has(c.id)), ...components.filter(c => highlightIds.has(c.id))]
+              : focused ? [...components.filter(c => c !== focused), focused] : components)
               .map(c => c.pins.every(p => boardMap.has(splitHole(p)[0])) && (
                 <g key={c.id} data-part={c.id}
                   className={(highlightIds ? !highlightIds.has(c.id) : focused && c !== focused) ? 'part-faded' : undefined}>
@@ -258,12 +301,19 @@ function segmentDistance(p, a, b) {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }
 
-// The holes of one board. Memoised: there are ~830 per board, and only the hovered board's strip changes.
-const BoardHoles = memo(function BoardHoles({ litStrip }) {
-  return HOLES.map(h => (
-    <rect key={h.id} x={h.x - 5} y={h.y - 5} width={10} height={10} rx={2}
-      className={h.strip === litStrip ? 'hole lit' : 'hole'} />
-  ));
+// The holes of one board. Memoised: there are ~830 per board, and only the
+// hovered strip or the shown net changes. `netStrips` is "a|b|c" (a string, so memo can compare it).
+// While a net is shown, the other holes fade, so its strips stand out even in a grey like GND's.
+const BoardHoles = memo(function BoardHoles({ litStrip, netStrips, netColor, netShown }) {
+  const onNet = new Set(netStrips ? netStrips.split('|') : []);
+  return (
+    <g style={{ '--net-color': netColor }}>
+      {HOLES.map(h => (
+        <rect key={h.id} x={h.x - 5} y={h.y - 5} width={10} height={10} rx={2}
+          className={h.strip === litStrip ? 'hole lit' : onNet.has(h.strip) ? 'hole on-net' : netShown ? 'hole off-net' : 'hole'} />
+      ))}
+    </g>
+  );
 });
 
 const BoardBackground = memo(function BoardBackground() {
@@ -298,7 +348,7 @@ function PartOnBoard({ c, pts, netlist, led, segs, selected, interactive, onSele
   // Parts take their own clicks, so pressing on one doesn't start a pan.
   const down = e => e.stopPropagation();
   const pinDots = pts.map((p, i) => (
-    <circle key={i} cx={p.x} cy={p.y} r={5} className="pin"
+    <circle key={i} data-pin={i} cx={p.x} cy={p.y} r={5} className="pin"
       fill={netlist.pinNet.get(`${c.id}:${i}`)?.color} />
   ));
 

@@ -69,6 +69,9 @@ header h1 { font-size: 22px; }
 /* double-click focus: everything but the shown part fades */
 [data-part], .sym { transition: opacity 0.15s; }
 .part-faded { opacity: 0.12; }
+/* the strips on a shown net */
+.hole.on-net { fill: var(--net-color, var(--hole-lit)); stroke: var(--net-color, var(--hole-lit)); stroke-width: 3; opacity: 1; }
+.hole.off-net { opacity: 0.2; }
 
 /* 7-segment display */
 .seg-case { stroke: #000; stroke-width: 1.5; }
