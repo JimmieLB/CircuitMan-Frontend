@@ -15,6 +15,16 @@ function agentApi() {
           res.statusCode = 405
           return res.end()
         }
+        const env = loadEnv(server.config.mode, server.config.envDir || server.config.root, '')
+        const { verifyUser } = await server.ssrLoadModule('/server/auth.js')
+        const user = await verifyUser(req, {
+          url: process.env.SUPABASE_URL || env.SUPABASE_URL,
+          anonKey: process.env.SUPABASE_ANON_KEY || env.SUPABASE_ANON_KEY,
+        })
+        if (!user) {
+          res.statusCode = 401
+          return res.end('Sign in required.')
+        }
         let body = ''
         for await (const chunk of req) body += chunk
 
@@ -22,7 +32,6 @@ function agentApi() {
         const emit = event => res.write(JSON.stringify(event) + '\n')
         const { runAgent, describeError } = await server.ssrLoadModule('/server/agent.js')
         // Read the key per request so editing .env.local takes effect without a restart.
-        const env = loadEnv(server.config.mode, server.config.envDir || server.config.root, '')
         const apiKey = process.env.ANTHROPIC_API_KEY || env.ANTHROPIC_API_KEY
         try {
           await runAgent({ ...JSON.parse(body), apiKey }, emit)

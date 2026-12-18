@@ -1,0 +1,10 @@
+.projects { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.projects-name { font-weight: 600; color: var(--text-h); margin-right: 4px; }
+.projects-msg { font-size: 13px; color: var(--muted); }
+.projects-modal { position: fixed; inset: 0; background: rgba(0,0,0,.4); display: grid; place-items: center; z-index: 50; }
+.projects-dialog { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 20px; width: min(440px, 92vw); max-height: 80vh; overflow: auto; display: flex; flex-direction: column; gap: 12px; }
+.projects-dialog h2 { margin: 0; font-size: 18px; color: var(--text-h); }
+.projects-dialog ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.projects-dialog li { display: flex; gap: 6px; }
+.projects-open { flex: 1; display: flex; flex-direction: column; align-items: flex-start; text-align: left; }
+.projects-open small { color: var(--muted); }

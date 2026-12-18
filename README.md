@@ -48,20 +48,19 @@ cd CircuitMan-Frontend
 npm install
 ```
 
-Then create a file called `.env.local` in the project folder:
+Create a Supabase project, then copy `.env.example` to `.env.local` and add your project URL and anon key to both the `VITE_` client variables and the server variables. The Supabase anon key is designed for browser use; never put a `service_role` key in this app.
 
-```bash
-# Required for the AI assistant
+```env
+VITE_SUPABASE_URL=https://your-project.supabase.co
+VITE_SUPABASE_ANON_KEY=your-supabase-anon-key
+SUPABASE_URL=https://your-project.supabase.co
+SUPABASE_ANON_KEY=your-supabase-anon-key
+
+# Optional: required only for the AI assistant
 ANTHROPIC_API_KEY=sk-ant-...
-
-# Optional: URL of the part-detection server used by Scan
-VITE_DETECT_URL=http://localhost:8000/detect
-
-# Optional: folder where training images and labels are saved (default: your Downloads)
-TRAINING_DIR=../dataset/raw
 ```
 
-`.env.local` is git-ignored, so your key stays on your machine.
+In Supabase, enable Email auth and choose whether email confirmation is required. `.env.local` is git-ignored. The simulator requires an authenticated Supabase session; the production and development assistant endpoints also verify the session before accepting requests.
 
 ## Running
 
@@ -77,13 +76,13 @@ The AI assistant runs on the server side (the Vite dev server locally, `server/p
 |---|---|
 | `npm run dev` | Start the app with the assistant, scanning and training-file saving |
 | `npm run build` | Build the app into `dist/` and the production server into `dist-server/` |
-| `npm start` | Run the production server (needs `APP_PASSWORD`; see [Deploying to Railway](#deploying-to-railway)) |
+| `npm start` | Run the production server |
 | `npm run preview` | Serve the built app without the assistant or a password |
 | `npm run lint` | Lint the code with oxlint |
 
 ## Deploying to Railway
 
-The production server (`server/prod.js`) serves the built app, runs the AI assistant, and puts the whole site behind a password. Scanning is left out of production builds for now.
+The production server (`server/prod.js`) serves the public landing page and runs the AI assistant only for authenticated Supabase users. Scanning is left out of production builds for now.
 
 1. Push this repository to GitHub.
 2. In Railway, choose **New Project → Deploy from GitHub repo** and pick this repository. `railway.json` tells Railway to run `npm run build`, start with `npm start`, and use `/healthz` as the health check.
@@ -91,18 +90,19 @@ The production server (`server/prod.js`) serves the built app, runs the AI assis
 
    | Variable | Value |
    |---|---|
-   | `APP_PASSWORD` | The site password. Required: the server won't start without it. Use a long, random one. |
+   | `VITE_SUPABASE_URL` | Your Supabase project URL (available during the frontend build). |
+   | `VITE_SUPABASE_ANON_KEY` | Your Supabase anon/publishable key (available during the frontend build). |
+   | `SUPABASE_URL` | The same Supabase project URL, used by the server to verify assistant requests. |
+   | `SUPABASE_ANON_KEY` | The same anon/publishable key, used by the server to verify assistant requests. |
    | `ANTHROPIC_API_KEY` | Your Anthropic API key, for the assistant. |
 
 4. Under **Settings → Networking**, choose **Generate Domain**.
-
-Opening the site asks for a username and password: the username can be anything, and the password is `APP_PASSWORD`. The browser remembers it until you close it. Ten wrong passwords from one address lock that address out for 15 minutes. To change the password, change the variable and Railway redeploys.
 
 To test the production setup locally:
 
 ```bash
 npm run build
-APP_PASSWORD=something ANTHROPIC_API_KEY=sk-ant-... npm start   # http://localhost:3000
+npm start   # http://localhost:3000
 ```
 
 To include the scanner in a production build later, set `VITE_ENABLE_SCAN=true` as a Railway variable (it's read at build time) and point `VITE_DETECT_URL` at a detection server.

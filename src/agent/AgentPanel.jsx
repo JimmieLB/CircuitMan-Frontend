@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import Markdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { AGENT_MODELS, DEFAULT_AGENT_MODEL, agentModel } from './models';
+import { authHeaders } from '../auth/AuthProvider';
 
 // The chosen model is a per-browser preference.
 const MODEL_KEY = 'agent-model';
@@ -49,7 +50,7 @@ export default function AgentPanel({ components, boards, onCircuit, capVoltages,
     try {
       const res = await fetch('/api/agent', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders()) },
         // Photos stay here: the agent doesn't need them, and they're megabytes each.
         body: JSON.stringify({ messages: history, userText: text, model, components, boards: boards.map(({ photo: _photo, ...b }) => b), capVoltages: Object.fromEntries(capVoltages) }),
       });

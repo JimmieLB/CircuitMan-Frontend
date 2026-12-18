@@ -13,6 +13,8 @@ const SCAN_ENABLED = import.meta.env.VITE_ENABLE_SCAN === 'true'
 // Conditional so a build without scanning leaves OpenCV out entirely.
 const ScanView = SCAN_ENABLED ? lazy(() => import('./scan/ScanView')) : null;
 import AgentPanel from './agent/AgentPanel';
+import { supabase } from './lib/supabase';
+import ProjectsMenu from './projects/ProjectsMenu';
 import { exportTrainingSample, saveDatasetYaml } from './scan/trainingExport';
 import { useSimulation } from './sim/useSimulation';
 import { formatCurrent, formatVoltage } from './sim/spice';
@@ -152,6 +154,10 @@ export default function App() {
             <button className={mode === 'scan' ? 'on' : ''} onClick={() => setMode('scan')}>Scan</button>
           </nav>
         )}
+        <ProjectsMenu components={components} boards={boards}
+          onLoad={doc => { setDoc(doc); setSelectedId(null); setFocusId(null); setPinFocus(null); setSelectedBoard(null); }}
+          onNew={() => { setDoc(emptyDoc()); setSelectedId(null); setFocusId(null); setPinFocus(null); setSelectedBoard(null); }} />
+        <button className="signout" onClick={() => supabase.auth.signOut().then(() => { window.location.hash = '/'; })}>Sign out</button>
       </header>
 
       {SCAN_ENABLED && mode === 'scan' ? (
@@ -175,10 +181,19 @@ export default function App() {
                 Show scanned photos
               </label>
             )}
+            {boards.some(b => b.photo) && !board?.photo && (
+              <button onClick={() => {
+                const withPhoto = boards.filter(b => b.photo);
+                if (withPhoto.length > 1 && !confirm(`Remove the photos from all ${withPhoto.length} boards?`)) return;
+                setBoards(bs => bs.map(({ photo: _photo, ...rest }) => rest));
+              }}>
+                {boards.filter(b => b.photo).length > 1 ? 'Delete all photos' : 'Delete photo'}
+              </button>
+            )}
             {board?.photo && (
               <>
                 <p className="muted">Photo on {board.id}</p>
-                <button onClick={() => updateBoard(board.id, { photo: undefined })}>Remove photo</button>
+                <button onClick={() => updateBoard(board.id, { photo: undefined })}>Delete photo</button>
                 <button disabled={!boardParts(board.id).length}
                   title="Download the photo and YOLO-pose labels for the parts placed on this board"
                   onClick={() => reportSave(exportTrainingSample(board.photo, boardParts(board.id)), 'training sample')}>

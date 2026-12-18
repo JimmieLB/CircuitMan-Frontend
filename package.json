@@ -15,6 +15,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "0.131.0",
+    "@supabase/supabase-js": "^2.120.1",
     "@techstark/opencv-js": "^5.0.0-release.1",
     "eecircuit-engine": "1.8.0",
     "react": "^19.2.8",

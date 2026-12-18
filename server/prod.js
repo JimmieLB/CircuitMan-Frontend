@@ -1,77 +1,30 @@
 // Production server (Railway): serves the built app from dist/, runs the
-// circuit agent at POST /api/agent, and puts everything behind a password.
+// circuit agent at POST /api/agent, and only answers it for signed-in Supabase users.
 //
 // Built with `npm run build` into dist-server/ and started with `npm start`.
 // Environment:
-//   APP_PASSWORD       required: the password for the site (HTTP Basic Auth; any username)
+//   SUPABASE_URL, SUPABASE_ANON_KEY  required: used to verify signed-in users on /api/agent
 //   ANTHROPIC_API_KEY  required for the assistant
 //   PORT               set by Railway (defaults to 3000)
 import http from 'node:http';
-import crypto from 'node:crypto';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { readFile, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { runAgent, describeError } from './agent.js';
+import { verifyUser } from './auth.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../dist');
 const PORT = Number(process.env.PORT) || 3000;
-const PASSWORD = process.env.APP_PASSWORD;
 const MAX_BODY = 2 * 1024 * 1024;   // agent requests carry the circuit, not photos
 
-if (!PASSWORD) {
-  console.error('APP_PASSWORD is not set. Refusing to start without a password.');
+// ---------- auth: Supabase access tokens, checked on the assistant endpoint ----------
+
+const SUPABASE = { url: process.env.SUPABASE_URL, anonKey: process.env.SUPABASE_ANON_KEY };
+if (!SUPABASE.url || !SUPABASE.anonKey) {
+  console.error('SUPABASE_URL and SUPABASE_ANON_KEY must be set.');
   process.exit(1);
 }
-
-// ---------- password (HTTP Basic Auth, any username) ----------
-
-const digest = s => crypto.createHash('sha256').update(s).digest();
-const PASSWORD_DIGEST = digest(PASSWORD);
-
-// Slow down guessing: after FAIL_LIMIT wrong passwords from one address in
-// FAIL_WINDOW, that address gets 429s until the window passes. The address
-// comes from X-Forwarded-For, which a client can fake to look like many
-// addresses, so there's also a cap on wrong passwords from everyone together.
-const FAIL_LIMIT = 10, GLOBAL_FAIL_LIMIT = 200, FAIL_WINDOW = 15 * 60 * 1000;
-const failures = new Map();   // ip → { count, since }
-let globalFails = { count: 0, since: Date.now() };
-
-const clientIp = req => (req.headers['x-forwarded-for']?.split(',')[0] ?? req.socket.remoteAddress ?? '').trim();
-
-function checkAuth(req, res) {
-  const ip = clientIp(req), now = Date.now();
-  const f = failures.get(ip);
-  if (f && now - f.since > FAIL_WINDOW) failures.delete(ip);
-  if (now - globalFails.since > FAIL_WINDOW) globalFails = { count: 0, since: now };
-  if (failures.get(ip)?.count >= FAIL_LIMIT || globalFails.count >= GLOBAL_FAIL_LIMIT) {
-    res.writeHead(429, { 'Retry-After': String(Math.ceil(FAIL_WINDOW / 1000)) });
-    res.end('Too many wrong passwords. Try again later.');
-    return false;
-  }
-
-  const m = /^Basic (.+)$/.exec(req.headers.authorization ?? '');
-  if (m) {
-    const decoded = Buffer.from(m[1], 'base64').toString('utf8');
-    const given = decoded.slice(decoded.indexOf(':') + 1);
-    // Hashing first makes the comparison constant-time whatever the lengths.
-    if (crypto.timingSafeEqual(digest(given), PASSWORD_DIGEST)) {
-      failures.delete(ip);
-      return true;
-    }
-    const cur = failures.get(ip) ?? { count: 0, since: now };
-    failures.set(ip, { ...cur, count: cur.count + 1 });
-    globalFails.count++;
-  }
-  res.writeHead(401, { 'WWW-Authenticate': 'Basic realm="Circuit Max", charset="UTF-8"', 'Content-Type': 'text/plain' });
-  res.end('Password required.');
-  return false;
-}
-
-setInterval(() => {   // forget old failures
-  const now = Date.now();
-  for (const [ip, f] of failures) if (now - f.since > FAIL_WINDOW) failures.delete(ip);
-}, FAIL_WINDOW).unref();
 
 // ---------- static files ----------
 
@@ -138,6 +91,7 @@ async function readBody(req) {
 
 async function agentApi(req, res) {
   if (req.method !== 'POST') { res.writeHead(405); return res.end(); }
+  if (!await verifyUser(req, SUPABASE)) { res.writeHead(401, { 'Content-Type': 'text/plain' }); return res.end('Sign in required.'); }
   let input;
   try {
     input = JSON.parse(await readBody(req));
@@ -166,8 +120,6 @@ const server = http.createServer(async (req, res) => {
   const { pathname } = new URL(req.url, 'http://localhost');
 
   if (pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain' }); return res.end('ok'); }
-  if (!checkAuth(req, res)) return;
-
   try {
     if (pathname === '/api/agent') return await agentApi(req, res);
     if (pathname.startsWith('/api/')) { res.writeHead(404); return res.end(); }   // e.g. training export: dev only
